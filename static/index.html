@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bazaar</title>
+<style>
+:root{--ink:#111a3a;--bg:#f3f5fa;--pop:#ffc533}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+header{background:#fff;display:flex;gap:12px;padding:14px 4%;align-items:center;flex-wrap:wrap;border-bottom:3px solid var(--ink)}
+h1{margin:0 auto 0 0;font-size:26px}main{padding:20px 4%}
+input,select{padding:10px;border:1px solid #bcc3d6;border-radius:8px;font:inherit}
+button{background:var(--ink);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:600 14px system-ui;cursor:pointer}
+button:hover{background:#2a3a7a}button:focus-visible{outline:3px solid var(--pop)}
+.chips,.bar,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.chips button{background:#fff;color:var(--ink);border:2px solid var(--ink)}.chips button.on{background:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.card{background:#fff;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:7px}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#e8ecf7;border-radius:10px}.card b{font-size:16px}.price{font-size:20px;font-weight:800}
+.tile{background:#fff;color:var(--ink);padding:10px;font-size:18px;border-radius:14px}.tile:hover{background:var(--ink);color:#fff}.tile img{width:100%;border-radius:10px;display:block;margin-bottom:8px}
+.row{background:#fff;padding:14px;border-radius:12px}.row span:first-of-type{margin-right:auto}
+h2 small{font-weight:400;color:#596080}#msg{position:fixed;bottom:16px;right:16px;background:var(--pop);padding:12px 18px;border-radius:8px;font-weight:700}
+</style>
+<header><h1>🛍️ Bazaar</h1><nav id="nav" class="chips" style="margin:0"></nav></header><main id="main"></main><div id="msg" hidden></div>
+<script>
+const $=s=>document.querySelector(s),money=n=>'₹'+n.toLocaleString('en-IN');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const CATS={Electronics:'phone',Clothes:'dress',Shoes:'sneakers',Watches:'menwatch',Beauty:'perfume',Toys:'teddy',Sports:'football',Home:'pan',Grocery:'rice',Furniture:'chair',Books:'novel',Bags:'backpack'};
+const TWO=['phone', 'laptop', 'sandals', 'lipstick', 'soap'];
+function swap(el,on){const f=el.getAttribute('src').match(/p\/(\w+?)(_2)?\.jpg$/);if(f&&TWO.includes(f[1]))el.src='/static/p/'+f[1]+(on?'_2':'')+'.jpg'}
+function browse(){$('#main').innerHTML='<h2>What would you like to shop for?</h2><div class="grid">'+Object.entries(CATS).map(([c,f])=>`<button class="tile" onclick="cat='${c}';shop()"><img src="/static/p/${f}.jpg" alt="">${c}</button>`).join('')+'</div>'}
+let tok,user,cat='',list=[],editing=null;
+function say(t){const m=$('#msg');m.textContent=t;m.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>m.hidden=true,2500)}
+async function api(url,method='GET',data){const r=await fetch('/api'+url,{method,headers:{'Content-Type':'application/json',...(tok&&{Authorization:'Bearer '+tok})},body:data&&JSON.stringify(data)});const j=await r.json();if(!r.ok){say(j.error);throw j.error}return j}
+function nav(){const b=(v,t)=>`<button onclick="${v}()">${t}</button>`;
+$('#nav').innerHTML=b('browse','Categories')+b('shop','All products')+(user?(user.role=='admin'?b('admin','Admin panel'):b('cart','🛒 Cart')+b('orders','My orders'))+b('logout','Log out'):b('account','Log in / Sign up'))}
+function logout(){tok=user=null;nav();browse()}
+function account(){$('#main').innerHTML=`<h2>Log in or create account</h2><div class="bar"><input id="n" placeholder="Name (new users)"><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button onclick="sign('login')">Log in</button><button onclick="sign('register')">Create account</button></div>`}
+async function sign(k){const j=await api('/auth/'+k,'POST',{name:$('#n').value,email:$('#e').value,password:$('#p').value});tok=j.token;user=j.user;nav();user.role=='admin'?admin():browse();say('Welcome, '+user.name)}
+function shop(){$('#main').innerHTML=`<div class="bar"><input id="q" placeholder="Search products" oninput="load()" style="flex:1"><input id="min" type="number" placeholder="Min ₹" oninput="load()"><input id="max" type="number" placeholder="Max ₹" oninput="load()"></div><div class="chips">${['',...Object.keys(CATS)].map(c=>`<button class="${c==cat?'on':''}" onclick="cat='${c}';shop()">${c||'All'}</button>`).join('')}</div><div id="grid" class="grid"></div>`;load()}
+let seq=0;
+async function load(){const n=++seq,r=await api('/products?'+new URLSearchParams({category:cat,q:$('#q').value,min:$('#min').value,max:$('#max').value}));if(n!=seq||!$('#grid'))return;
+$('#grid').innerHTML=r.map(p=>`<div class="card"><img onmouseenter="swap(this,1)" onmouseleave="swap(this,0)" src="${esc(p.image_url)}" alt="${esc(p.name)}"><b>${esc(p.name)}</b><small>${esc(p.description)}</small><span class="price">${money(p.price)}</span><small>${p.stock?p.stock+' in stock':'Out of stock'}</small>${p.stock&&user?.role!='admin'?`<button onclick="add(${p.id})">Add to cart</button>`:''}</div>`).join('')||'No products match. Try another search or price range.'}
+async function add(id){if(!user){account();return say('Log in to add to cart')}await api('/cart','POST',{product_id:id});say('Added to cart')}
+async function cart(){const c=await api('/cart');$('#main').innerHTML='<h2>Your cart</h2>'+(c.items.map(i=>`<div class="row"><span><b>${esc(i.name)}</b><br>${money(i.price)} each</span><button aria-label="Decrease" onclick="qty(${i.product_id},${i.quantity-1})">−</button><b>${i.quantity}</b><button aria-label="Increase" onclick="qty(${i.product_id},${i.quantity+1})">+</button><button onclick="drop(${i.product_id})">Remove</button></div>`).join('')+(c.items.length?`<h2>Total: ${money(c.total)}</h2><button onclick="order()">Place order</button>`:'Your cart is empty. Add something from the Shop.'))}
+async function qty(id,n){if(n<1)return drop(id);await api('/cart/'+id,'PATCH',{quantity:n});cart()}
+async function drop(id){await api('/cart/'+id,'DELETE');cart()}
+async function order(){await api('/orders','POST');await orders();say('Order placed')}
+const card=(o,extra='')=>`<div class="row"><span><b>Order #${o.id}</b><br>${o.items.map(i=>esc(i.name)+' × '+i.quantity).join(', ')}</span><b>${money(o.total)}</b>${extra||`<b>${o.status}</b>`}</div>`;
+async function orders(){const r=await api('/orders/my-orders');$('#main').innerHTML='<h2>My orders</h2>'+(r.map(o=>card(o)).join('')||'No orders yet.')}
+async function admin(){list=await api('/products');const o=await api('/orders'),p=list.find(x=>x.id==editing)||{};
+$('#main').innerHTML=`<h2>${editing?'Edit product':'Add product'}</h2><div class="bar">${['name','description','price','category','stock','image_url'].map(k=>`<input id="f_${k}" placeholder="${k.replace('_',' ')}" value="${esc(p[k]??'')}">`).join('')}<button onclick="save()">Save product</button></div><h2>Orders</h2>${o.map(x=>card(x,`<select aria-label="Status" onchange="status(${x.id},this.value)">${['Processing','Shipped','Delivered'].map(s=>`<option ${s==x.status?'selected':''}>${s}</option>`).join('')}</select>`)).join('')||'No orders yet.'}<h2>Products <small>${list.length} listed</small></h2>${list.map(x=>`<div class="row"><span><b>${esc(x.name)}</b><br>${x.category}, ${money(x.price)}, stock ${x.stock}</span><button onclick="editing=${x.id};admin();scrollTo(0,0)">Edit</button><button onclick="del(${x.id})">Delete</button></div>`).join('')}`}
+async function save(){const d={};for(const k of ['name','description','price','category','stock','image_url'])d[k]=$('#f_'+k).value;await api('/products'+(editing?'/'+editing:''),editing?'PUT':'POST',d);editing=null;await admin();say('Product saved')}
+async function del(id){await api('/products/'+id,'DELETE');await admin();say('Product deleted')}
+async function status(id,s){await api('/orders/'+id+'/status','PATCH',{status:s});say('Status updated')}
+nav();browse();
+</script>
